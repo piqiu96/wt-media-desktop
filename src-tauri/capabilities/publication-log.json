@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "publication-log",
+  "description": "Read-only task log viewer",
+  "windows": ["publication-log-*"],
+  "permissions": []
+}

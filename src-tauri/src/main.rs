@@ -76,6 +76,20 @@ mod tests {
     }
 }
 
+fn scoped_command_handler(
+    handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview().label().starts_with(commands::publication_logs::WINDOW_PREFIX)
+            && invoke.message.command() != "local_task_log_read"
+        {
+            invoke.resolver.reject("日志窗口只允许读取当前任务日志");
+            return true;
+        }
+        handler(invoke)
+    }
+}
+
 // ---- App Entry Point ----
 
 fn main() {
@@ -241,7 +255,7 @@ fn main() {
             external_links::install(app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(scoped_command_handler(tauri::generate_handler![
             commands::agent::local_agent_status,
             commands::agent::local_agent_health,
             commands::agent::local_agent_start,
@@ -324,7 +338,12 @@ fn main() {
             // adds no way for the page to reach a path of its own choosing.
             commands::downloads::local_reveal_saved_file,
             commands::device::local_device_id,
-        ])
+            commands::publication_logs::local_task_log_metadata,
+            commands::publication_logs::local_task_log_open,
+            commands::publication_logs::local_task_log_read,
+            commands::publication_logs::local_task_log_files,
+            commands::publication_logs::local_task_log_cleanup,
+        ]))
         .plugin(tauri_plugin_shell::init())
         // The folder picker. Registered next to the shell plugin rather than
         // before the single-instance guard above: a second instance exits before
