@@ -28,6 +28,8 @@ pub async fn local_agent_account_check(
         .post("/api/v1/account-check")
         .json(&serde_json::json!({
             "profile_id": bit_profile_id,
+            "operation_id": operation_id,
+            "media_account_id": args.media_account_id,
             "platform": platform,
             "expected_platform_account_id": args.expected_platform_account_id,
         }))

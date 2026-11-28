@@ -7,12 +7,14 @@ use serde::{Deserialize, Serialize};
 pub struct AccountCheckArgs {
     pub operation_id: String,
     pub bit_profile_id: String,
+    #[serde(default)]
+    pub media_account_id: String,
     pub platform: String,
     #[serde(default)]
     pub expected_platform_account_id: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct AccountCheckResult {
     pub platform_account_id: String,
     pub name: String,
@@ -21,6 +23,10 @@ pub struct AccountCheckResult {
     pub message: String,
     #[serde(default)]
     pub check_items: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verified_cookies: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    pub session_cache_saved: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
