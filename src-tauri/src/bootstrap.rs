@@ -134,8 +134,9 @@ pub fn resolve(package_info: &tauri::PackageInfo) -> Startup {
 /// File capability URLs first reach Cloud and then redirect to object storage.
 /// Allow that configured origin for images, including local HTTP deployments;
 /// never interpolate a whole URL or the IPC/connect allowlist into img-src.
+/// Thumbnail blobs are constructed from authenticated Cloud responses.
 pub fn csp_policy(config: &DesktopConfig) -> String {
-    let mut images = "'self' https:".to_string();
+    let mut images = "'self' https: blob:".to_string();
     if let Ok(url) = reqwest::Url::parse(&config.cloud.base_url) {
         if matches!(url.scheme(), "http" | "https") && url.has_host() {
             images.push(' ');
@@ -241,7 +242,7 @@ mod tests {
         assert_eq!(
             csp_policy(&shipped()),
             "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost \
-             http://127.0.0.1:8188; style-src 'self' 'unsafe-inline'; img-src 'self' https: http://127.0.0.1:8188; \
+             http://127.0.0.1:8188; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: http://127.0.0.1:8188; \
              media-src 'self' https://s3.oss.longyanyue.cn https://data.bucket.oss.longyanyue.cn"
         );
     }
@@ -307,7 +308,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             images.trim(),
-            "img-src 'self' https: http://localhost:19088"
+            "img-src 'self' https: blob: http://localhost:19088"
         );
         assert!(!images.contains("secret"));
         assert!(!images.contains("ipc.localhost"));
@@ -320,10 +321,10 @@ mod tests {
     fn images_reject_non_http_cloud_origins_and_policy_injection() {
         let mut config = shipped();
         config.cloud.base_url = "javascript:alert(1)".into();
-        assert!(csp_policy(&config).contains("img-src 'self' https:;"));
+        assert!(csp_policy(&config).contains("img-src 'self' https: blob:;"));
         config.cloud.base_url = "http://cloud.example/api/;script-src *".into();
         let policy = csp_policy(&config);
-        assert!(policy.contains("img-src 'self' https: http://cloud.example;"));
+        assert!(policy.contains("img-src 'self' https: blob: http://cloud.example;"));
         assert!(!policy.contains("script-src *"));
     }
 
