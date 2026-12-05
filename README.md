@@ -112,7 +112,7 @@ macOS 管理目录：
 | test | WTMedia/Test/{Desktop,Agent} | WTMedia/Test/{Desktop,Agent} | WTMedia/Test/Desktop |
 | prod | WTMedia/{Desktop,Agent} | WTMedia/{Desktop,Agent} | WTMedia/Desktop |
 
-Windows 使用 `%LOCALAPPDATA%/WTMedia/[Dev|Test/]Desktop/{data,logs,cache}` 和 `Agent/`（其日志为 `Agent/logs`）。默认本地端口为 dev 18765、test 28765、prod 8765。应用标识分别为 `com.wtmedia.desktop.dev`、`.test` 和原有 `com.wtmedia.desktop`，从而隔离单实例与 WebView 登录存储。
+Windows 使用 `%LOCALAPPDATA%/WTMedia/[Dev|Test/]Desktop/{data,logs,cache}` 和 `Agent/`（其日志为 `Agent/logs`）。受管 Agent 仅监听本机回环。`src-tauri/src/config.rs` 按 Desktop 环境分配默认端口并保留有效的自定义端口，与所连 Cloud 环境独立。核对本次子进程的监听和就绪报告。应用标识分别为 `com.wtmedia.desktop.dev`、`.test` 和原有 `com.wtmedia.desktop`，从而隔离单实例与 WebView 登录存储。
 
 Desktop 显式传递 Agent 数据目录及日志文件，沿用 Agent 已有配置能力。自定义 Agent 数据根在非正式环境额外附加 dev/test 子目录；正式路径保持兼容。目录查看、日志、清理和导出复用同一解析结果；测试/开发卸载不得清理正式目录。旧的 `.local` 开发数据不自动迁入；不自动复制正式设置、登录状态或 SQLite。用户手动指定的下载文件夹仍由其选择管理。
 

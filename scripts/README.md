@@ -35,6 +35,13 @@ The Operations row is the one that moved: process start/stop and liveness live i
 
 `dev/desktop_version.py` derives the Tauri version overlay and embedded build provenance from release inputs. Formal builds require a product Tag and a verified Desktop source Tag; local builds use a development, test or local suffix. This tool does not query Workspace or a remote release.
 
+## Inputs by build step
+
+- **Tauri development** starts the Desktop frontend from the sibling Cloud checkout's `web/` directory. The development and build hooks are declared in [`tauri.conf.json`](../src-tauri/tauri.conf.json).
+- **Building from source** uses the Workspace `scripts/build-desktop-frontend.sh` helper and sibling Cloud `web/` sources to build and stamp the frontend. Desktop builds the native sidecar from the Agent checkout and stages its `config_online/`. The Agent checkout for this step can be selected with `WT_MEDIA_AGENT_SOURCE_DIR`. See [`prepare-release-inputs.sh`](prepare-release-inputs.sh).
+- **Packaging prebuilt inputs** with `WT_MEDIA_RELEASE_PREBUILT=1` skips those source preparation steps. The same hook verifies the target sidecar binary against its build manifest, the stamped frontend and the staged Agent configuration, then prepares the bundled sidecar record.
+- **Additional macOS release steps** have their own inputs. The version gate reads the Workspace contract map and Agent version sources alongside the build records. Frontend stamping reads the Cloud Web checkout at build time. The macOS configuration staging script reads the sibling Agent checkout even after prebuilt input verification. See [`release-versions.sh`](release-versions.sh) and [`stage-release-config.sh`](stage-release-config.sh).
+
 ## What this file does not own
 
 Per-file facts are not here. Directory facts and the no-scan zones belong to
