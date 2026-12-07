@@ -2,28 +2,23 @@
 
 ## 项目定位
 
-本仓是 WT Media 的 Tauri 2 原生客户端工程，负责 Windows/macOS 桌面运行环境、受控系统桥、Local Agent Sidecar 生命周期与安装交付。
-业务 Vue 页面源码由 Cloud 的 `web/` 维护，Desktop 集成构建产物；正式业务状态归 Cloud，运营电脑上的实际执行归 Agent。
+`wt-media-desktop` 是 Tauri 2 跨平台原生桌面壳（Windows / macOS），负责窗口与托盘生命周期、受控系统桥、Local Agent Sidecar 托管及安装包交付。业务 Vue 页面源码在 Cloud `web/` 维护，本仓集成其构建产物。
 
 ## 关联工程
 
-- `wt-media-cloud`：正式业务事实、API、Desktop Vue 业务源码及已确认的云端执行能力。
-- `wt-media-agent`：浏览器、登录环境、本地文件与平台操作等受控执行。
-- `wt-media-workspace`：系统级产品、架构、跨仓协议、决策和 Delivery；关联工程物理路径由其 `config/repository-map.yaml` 维护。
+物理路径统一由 Workspace `config/repository-map.yaml` 维护：
+- `wt-media-cloud`：业务事实中心、HTTP API、Desktop Vue 业务源码及云端发现/合成能力。
+- `wt-media-agent`：运营电脑上的浏览器、Profile、Cookie、代理与本地文件受控执行。
+- `wt-media-workspace`：产品、架构、跨仓契约、规范与交付控制面（不作为运行依赖）。
 
-## 任务执行
+## 接单与导航
 
-用本仓 [AGENT-INDEX.md](AGENT-INDEX.md) 确认职责和工作规则；目标位置不明确时用 [DIRECTORY_MAP.md](DIRECTORY_MAP.md) 定位原生代码。
-任务关联 Workspace CHG 时，读取其 Desktop 范围和 References；单仓分析、定位和明确的小修改可直接处理。按任务读取相关代码、契约与测试，不默认全仓扫描。
+1. 先读 [AGENT-INDEX.md](AGENT-INDEX.md) 确认本仓架构与验证约束；位置不明时查 [DIRECTORY_MAP.md](DIRECTORY_MAP.md)。
+2. **L0 快路径**（单仓小 Bug、局部重构）：不建 CHG，直接定位代码并跑最小单测；或按 `.ai/WORK_STATE.md` 执行。
+3. **L1 / L2 变更**：按关联 `delivery/active/<CHG>/change.md` 划定的 Desktop 范围实施，禁止默认全仓扫描。
 
-## 相关文档
+## 核心红线
 
-- 本仓 `contracts.lock.json`：消费的契约版本；`tests/`：原生与发布相关验证。
-- Workspace 的 `docs/product/`、`docs/engineering/`、`docs/contracts/`、`docs/decisions/`：系统级事实来源；`delivery/`：CHG 与交付状态。
-- Workspace 发起或关联 CHG 的任务，可从 `.ai/CURRENT_CONTEXT.md` 获取执行快照，并以对应 CHG 确认范围。
-
-## 相关约束
-
-- 不复制 Cloud 业务规则、数据模型或 Vue 业务页面，也不直接连接 Cloud MySQL。
-- Vue 不直接获取 Local Agent 动态端口或运行 token；本地能力经受控 Rust 桥调用。
-- 浏览器与本地文件执行归 Agent，云端视频合成归 Cloud；Workspace 不成为 Desktop 运行时依赖。
+- 不在本仓复制第二套业务 Vue 页面或 Cloud 业务规则，也不直接连接 Cloud MySQL。
+- 前端页面禁止直接读取 Local Agent 运行 token；本机能力一律经受控 Rust 桥调用。
+- 涉及跨仓契约、系统架构或变更扩围时，先回 Workspace 更新共同定义。

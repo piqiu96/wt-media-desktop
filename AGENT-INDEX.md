@@ -1,51 +1,26 @@
 # WT Media Desktop Agent Index
 
-本文件只记录 Desktop 的长期工作规则，不记录当前 Milestone、CHG、临时任务状态或本机路径。
+本文件定义 Desktop 仓长期架构与协作规则，不记录临时任务状态或本机绝对路径。
 
-## 1. 仓库职责
+## 1. 职责边界
 
-- Desktop 是 Tauri 2 原生客户端，负责窗口与应用生命周期、受控系统桥、Local Agent Sidecar 和安装交付。
-- Cloud 裁决正式业务状态，维护 HTTP API、Desktop Vue 业务源码和已确认的云端视频合成能力。
-- Agent 负责运营电脑上的浏览器、登录环境、本地文件落地和其他实际执行。
-- Desktop 通过 Rust 桥提供本机能力，不复制 Cloud 业务后端或 Agent 执行逻辑。
-- Workspace 维护系统级 Product、Architecture、Contract、Decision 和 Delivery；Desktop 运行时及安装产物不依赖 Workspace。
+- **原生桌面壳**：负责窗口/托盘生命周期、受控 Tauri 命令桥、操作系统安全存储、Local Agent Sidecar 进程托管与跨平台安装更新。
+- **跨端分工**：正式业务状态、Vue 业务源码（`web/`）与云端视频合成归 `wt-media-cloud`；浏览器自动化、Profile、Cookie 与本地文件落盘归 `wt-media-agent`。
 
-## 2. Workspace 协作
+## 2. 协作与上下文加载
 
-- 分析、定位和明确的小范围单仓修改可以直接进行，不自动创建 CHG。
-- 已关联 CHG 时，以其目标、范围和 References 为任务依据，只实施已确认的 Desktop 范围。
-- References 是优先入口，不限制任务确实需要的进一步查证。
-- 涉及跨仓 Contract、系统架构、仓库职责或扩大 CHG 范围时，先回 Workspace 更新共同定义。
-- Workspace 发起的任务直接使用当前 Workspace 上下文；独立执行需要 Workspace 时使用已提供的根目录或环境配置，无法定位则要求提供路径。
-- 不复制 Workspace 文档，也不在 Desktop 建立第二套 Delivery、任务状态或临时 context。
+- **L0 单仓小改**：直接定位原生模块修改并运行对应测试，不自动建 CHG；若存在 `.ai/WORK_STATE.md` 按交接指令执行。
+- **L1 / L2 变更**：以 Workspace `delivery/active/<CHG>/change.md` 确定的范围与引用文档为准，完成后按交付规则回写 `change.md`。涉及跨仓契约或职责变更先回 Workspace 定稿。
+- **按需加载**：先用 `DIRECTORY_MAP.md` 定位 Rust 模块与验证入口，再读直接依赖与测试；禁止默认全仓扫描或遍历 `target/`、`src-tauri/gen/` 等构建/生成目录。
 
-## 3. 上下文加载
+## 3. 本仓工程约束
 
-按任务逐步读取：
+- **单一业务前端**：消费 Cloud `web/` 构建出的前端产物（`.generated/frontend/`），不在本仓维护业务前端源码或 `package.json`。
+- **安全桥与凭据隔离**：Vue 通过受控 Tauri 命令访问本机能力；每次启动生成的 Local Agent `runtime_token` 由 Rust 层私有持有并注入回环请求，不暴露给前端页面。敏感凭据使用系统级安全存储（`secure_store/`）。
+- **IPC 契约一致性**：Tauri 命令名、`serde` 载荷结构与 `capabilities/` 权限声明共同构成前后端接口，改动时必须同步核对 Cloud `web/src/apps/desktop/` 调用方与 `contracts.lock.json`。
+- **受控文件与日志边界**：本机文件打开、清理与目录选择限定在受控白名单范围，拒绝页面传入任意系统路径；文件下载落盘由 Local Agent 执行。Desktop 只写自身日志，不全量转存 Agent 输出。
 
-1. 理解当前任务；有关联 CHG 时读取对应 CHG。
-2. 按需要读取相关 Product、Engineering、Contract 或 Decision。
-3. 目标位置不明确时用 `DIRECTORY_MAP.md` 定位原生区域和验证入口。
-4. 进入目标模块后，再读取直接依赖、调用方和相关测试。
+## 4. 修改与验证
 
-默认不做全仓代码扫描，不读取 `delivery/completed`、历史材料和全量 Skills，也不扫描构建、缓存、临时或生成目录。任务需要时可以扩大范围，并说明目的。
-
-## 4. 本仓架构
-
-- Vue 业务源码由 Cloud 的 `web/` 维护；Desktop 消费其构建产物，不建立第二套业务前端。
-- Vue 通过受控 Tauri 命令访问本机能力；Local Agent 动态端口和运行 token 由 Rust 层持有，不直接交给页面。
-- 敏感 Token 使用操作系统安全存储；原生敏感状态不作为普通页面数据暴露。
-- 命令载荷、serde 字段和权限声明构成前端接口，变化时核对 Cloud 的 Vue 调用与契约锁。
-- Sidecar 管理 Local Agent 生命周期和本地通信；实际浏览器、文件落地和平台操作由 Agent 执行。
-- 本机文件读取、打开和清理保持受控范围，不接受页面任意路径；下载字节由 Local Agent 落盘。
-- Desktop 只记录自身日志，不全量转存 Agent 输出。
-
-## 5. 修改与验证
-
-- 从目标代码开始调查；位置不明确时使用 `DIRECTORY_MAP.md`。
-- 实现事实以当前代码、契约锁和 Cloud Vue 消费点为准。
-- 验证从最小相关范围开始，优先使用仓库已有脚本和测试方式。
-- 命令、权限或本地桥变化时核对前端调用。
-- Sidecar、打包或更新变化时记录组件版本和哈希，明确覆盖 Windows x64、macOS Intel 与 macOS Apple Silicon 的产物接线；升级不得覆盖用户数据目录。
-- 不默认执行全平台构建，不修改生成产物，也不覆盖、还原或提交他人已有工作区改动。
-- CHG 任务完成后按 Workspace 当前 Delivery 规则回写状态。
+- 最小范围验证优先（`cargo test` 或对应 `tests/op/`、`tests/pack/` 套件），不默认触发全平台重型打包，不手改生成产物，不覆盖他人工作区改动。
+- 涉及 Sidecar 集成、安装打包或自动更新改动时，必须记录组件版本与哈希，明确覆盖 **Windows x64、macOS Intel、macOS Apple Silicon** 三平台产物接线，且应用重装/升级严禁覆盖或清空用户数据目录。

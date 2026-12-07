@@ -1,56 +1,21 @@
-# Desktop Scripts
+# Desktop 脚本索引
 
-This directory is the script index for `wt-media-desktop`. It states the
-classification and the placement rule only — no per-file walkthrough, no runtime
-parameters.
+本目录维护客户端构建、签名、版本门禁与测试入口脚本；本地开发壳启停统一在 [`../bin/control.sh`](../bin/control.sh)，运行端口等参数以配置文件为准。
 
-## Classification
+## 现有脚本分类
 
-| Purpose | What the category answers | Scripts (file names only) |
-| --- | --- | --- |
-| Operations | Bring the local shell up / confirm it is up / stop it | see [`../bin/control.sh`](../bin/control.sh) |
-| Development | Rebuild / regenerate / stage / package after a change | `prepare-release-sidecar.sh`, `stage-release-config.sh`, `repair-macos-signing.sh`, `build-release-macos.sh`, `package-release-macos.sh`, `release-versions.sh`, `test.sh` |
-| Verification | Prove something holds, or does not | `verify-release-macos.sh`, `test.sh`, `release-versions.sh`, `package-release-macos.sh` |
+| 类别 | 用途 | 脚本 |
+| :--- | :--- | :--- |
+| 进程控制 | 本地开发壳启停与状态探活 | [`../bin/control.sh`](../bin/control.sh) |
+| 构建与打包 | Sidecar 准备、配置暂存、多环境构建、macOS 签名修复与封包、版本写入 | `build-desktop-environment.py`、`prepare-release-inputs.sh`、`prepare-release-sidecar.sh`、`stage-release-config.sh`、`repair-macos-signing.sh`、`build-release-macos.sh`、`package-release-macos.sh`、`release-versions.sh`、`dev/desktop_version.py`、`generate-environment-icons.mjs` |
+| 验证检查 | 常规回归测试、版本门禁与 macOS 发布包校验 | `test.sh`、`release-versions.sh`、`package-release-macos.sh`、`verify-release-macos.sh` |
 
-Multiple membership is a property, not a mistake: `test.sh` builds and asserts
-(the Rust workspace plus the suites under `../tests/`), so it is both;
-`release-versions.sh` stamps versions when preparing a release and checks them
-when gating one; `package-release-macos.sh` builds the bundle and verifies its
-signature and embedded sidecar in the same run.
+## 新增脚本与测试放置规则
 
-The Operations row is the one that moved: process start/stop and liveness live in
-`bin/`, not here.
+- 新增开发辅助脚本放 `scripts/dev/`；新增交付制品校验工具放 `scripts/verify/`；进程启停只放 `bin/`（既有根目录平铺脚本保持原路径）。
+- 新增脚本回归或打包验收测试放入 `tests/op/` 或 `tests/pack/`（详见 [`../tests/README.md`](../tests/README.md)）；Rust 单元测试紧随各自源码模块。
 
-## Where a new script goes
+## 构建输入模式
 
-- A new **development** script → `scripts/dev/`.
-- A new **delivery artifact verification tool** → `scripts/verify/`.
-- A new **regression or acceptance test** → `tests/op/` or `tests/pack/`; see [`../tests/README.md`](../tests/README.md). Rust unit tests stay with their modules.
-- **Start/stop and health checks always go to [`bin/`](../bin/)**; do not add them
-  under `scripts/`.
-- **Existing scripts do not move.** The flat files in this directory are the
-  historical landing spots and are left alone. `dev/` and `verify/` take scripts
-  written from here on — they are not a target shape to migrate the current files
-  into.
-
-`dev/desktop_version.py` derives the Tauri version overlay and embedded build provenance from release inputs. Formal builds require a product Tag and a verified Desktop source Tag; local builds use a development, test or local suffix. This tool does not query Workspace or a remote release.
-
-## Inputs by build step
-
-- **Tauri development** starts the Desktop frontend from the sibling Cloud checkout's `web/` directory. The development and build hooks are declared in [`tauri.conf.json`](../src-tauri/tauri.conf.json).
-- **Building from source** uses the Workspace `scripts/build-desktop-frontend.sh` helper and sibling Cloud `web/` sources to build and stamp the frontend. Desktop builds the native sidecar from the Agent checkout and stages its `config_online/`. The Agent checkout for this step can be selected with `WT_MEDIA_AGENT_SOURCE_DIR`. See [`prepare-release-inputs.sh`](prepare-release-inputs.sh).
-- **Packaging prebuilt inputs** with `WT_MEDIA_RELEASE_PREBUILT=1` skips those source preparation steps. The same hook verifies the target sidecar binary against its build manifest, the stamped frontend and the staged Agent configuration, then prepares the bundled sidecar record.
-- **Additional macOS release steps** have their own inputs. The version gate reads the Workspace contract map and Agent version sources alongside the build records. Frontend stamping reads the Cloud Web checkout at build time. The macOS configuration staging script reads the sibling Agent checkout even after prebuilt input verification. See [`release-versions.sh`](release-versions.sh) and [`stage-release-config.sh`](stage-release-config.sh).
-
-## What this file does not own
-
-Per-file facts are not here. Directory facts and the no-scan zones belong to
-[`../DIRECTORY_MAP.md`](../DIRECTORY_MAP.md); what CI runs belongs to
-[`../.github/workflows/`](../.github/workflows/); the release-gate commands belong
-to `config/release-matrix.yaml` in `wt-media-workspace`.
-
-**Numeric runtime parameters — ports, addresses, credentials, timeout and
-retention defaults — have their single landing point in configuration files.**
-Neither this file nor [`../bin/control.sh`](../bin/control.sh) restates them:
-`bin/control.sh` dispatches verbs only, and the address it probes is a fact of
-the configuration it reads, not of that file.
+- **源码联调与全量构建**：默认调用 Workspace `scripts/build-desktop-frontend.sh` 编译关联 Cloud `web/` 前端，并从关联 Agent 仓（可通过 `WT_MEDIA_AGENT_SOURCE_DIR` 指定）构建原生 Sidecar、暂存其 `config_online/`。
+- **预构建制品封包（`WT_MEDIA_RELEASE_PREBUILT=1`）**：跳过源码重编译，直接校验预构建 Sidecar 二进制哈希清单、已盖章前端产物与暂存配置（macOS 版本门禁与配置暂存仍会读取关联仓版本与配置源，见 `release-versions.sh` 与 `stage-release-config.sh`）。
