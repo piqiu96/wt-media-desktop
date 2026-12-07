@@ -264,6 +264,7 @@ fn main() {
             commands::agent_token::local_agent_token_facts,
             commands::publication_run::local_publication_scene,
             commands::publication_run::local_publication_resume,
+            commands::publication_run::local_publication_manual,
             commands::publication_draft::local_publication_draft_get,
             commands::publication_draft::local_publication_draft_save,
             commands::publication_draft::local_publication_draft_clear,
