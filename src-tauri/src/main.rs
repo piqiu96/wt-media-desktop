@@ -262,6 +262,8 @@ fn main() {
             commands::agent::local_agent_stop,
             commands::agent_token::local_agent_configure_token,
             commands::agent_token::local_agent_token_facts,
+            commands::interaction_run::local_interaction_scene,
+            commands::interaction_run::local_interaction_resume,
             commands::publication_run::local_publication_scene,
             commands::publication_run::local_publication_resume,
             commands::publication_run::local_publication_manual,
