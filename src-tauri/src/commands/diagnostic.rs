@@ -354,6 +354,7 @@ mod tests {
         crate::commands::storage::Resolved {
             paths: roots(base),
             agent_logs: base.join("logs/agent-tree"),
+            agent_blob_cache: base.join("agent-data/cache/blobs"),
         }
     }
 
@@ -664,6 +665,7 @@ mod probe {
         let resolved = crate::commands::storage::Resolved {
             paths: paths.clone(),
             agent_logs: agent_logs.clone(),
+            agent_blob_cache: base.join("agent-data/cache/blobs"),
         };
         let moment = SystemTime::now();
         let token = Some(AgentToken {
