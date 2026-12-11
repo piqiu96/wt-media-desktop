@@ -158,6 +158,7 @@ mod tests {
                 cache: PathBuf::from("/scratch/cache"),
             },
             agent_logs: PathBuf::from("/scratch/agent-logs"),
+            agent_blob_cache: PathBuf::from("/scratch/agent-data/cache/blobs"),
         }
     }
 
@@ -307,6 +308,7 @@ mod tests {
         let resolved = Resolved {
             paths: paths.clone(),
             agent_logs: agent_logs.clone(),
+            agent_blob_cache: PathBuf::from("/scratch/agent-data/cache/blobs"),
         };
 
         assert_eq!(directory_of(&resolved, Place::Data), paths.data);
