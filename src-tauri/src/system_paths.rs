@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 pub const APPLICATION_DIR: &str = "WTMedia";
-pub const DESKTOP_COMPONENT_DIR: &str = "Desktop";
 pub const AGENT_COMPONENT_DIR: &str = "Agent";
 pub const LOG_FALLBACK_DIR: &str = "wt-media-desktop-logs";
 
@@ -102,15 +101,6 @@ impl SystemPaths {
         })
     }
 
-    /// The data root the first Windows release used before its per-user root
-    /// gained the explicit `data` level.
-    pub fn legacy_windows_desktop_data_dir(&self) -> Result<PathBuf, SystemPathError> {
-        Ok(self
-            .production_base()?
-            .join(APPLICATION_DIR)
-            .join(DESKTOP_COMPONENT_DIR))
-    }
-
     /// The only fallback when the normal system root cannot be resolved.
     pub fn log_fallback(&self) -> PathBuf {
         self.temp_dir.join(LOG_FALLBACK_DIR)
@@ -155,38 +145,6 @@ impl SystemPaths {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::migration::{migrate_windows_legacy_data, MigrationReport};
-
-    fn scratch(label: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "wt-media-system-paths-{}-{}-{}",
-            label,
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.subsec_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::remove_dir_all(&path).ok();
-        path
-    }
-
-    fn fixture(label: &str) -> PathBuf {
-        let path = scratch(label);
-        std::fs::create_dir_all(&path).expect("scratch root");
-        path
-    }
-
-    fn plant(root: &Path, relative: &str, body: &[u8]) -> PathBuf {
-        let path = root.join(relative);
-        std::fs::create_dir_all(path.parent().expect("a parent")).expect("scratch tree");
-        std::fs::write(&path, body).expect("scratch file");
-        path
-    }
-
-    fn read(root: &Path, relative: &str) -> Vec<u8> {
-        std::fs::read(root.join(relative)).expect("scratch file contents")
-    }
 
     fn paths(platform: Platform, home: Option<&str>, local: Option<&str>) -> SystemPaths {
         SystemPaths::from_parts(
@@ -254,96 +212,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn absent_legacy_data_is_not_migrated() {
-        let root = fixture("absent");
-        let old = root.join("old");
-        let new = root.join("new");
-
-        assert_eq!(
-            migrate_windows_legacy_data(&old, &new).expect("migration"),
-            None
-        );
-        assert!(!new.exists());
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn legacy_data_is_copied_into_an_empty_new_root_without_deletion() {
-        let root = fixture("copy");
-        let old = root.join("old");
-        let new = root.join("new");
-        plant(&old, "settings.toml", b"chosen");
-        plant(&old, "nested/task.json", b"{}");
-        std::fs::create_dir_all(&new).expect("empty new root");
-
-        assert_eq!(
-            migrate_windows_legacy_data(&old, &new).expect("migration"),
-            Some(MigrationReport {
-                copied_files: 2,
-                skipped_files: 0,
-            })
-        );
-        assert_eq!(read(&new, "settings.toml"), b"chosen");
-        assert_eq!(read(&new, "nested/task.json"), b"{}");
-        assert_eq!(read(&old, "settings.toml"), b"chosen");
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn non_empty_new_data_stops_the_migration() {
-        let root = fixture("occupied");
-        let old = root.join("old");
-        let new = root.join("new");
-        plant(&old, "settings.toml", b"old");
-        plant(&new, "settings.toml", b"new");
-
-        assert_eq!(
-            migrate_windows_legacy_data(&old, &new).expect("migration"),
-            None
-        );
-        assert_eq!(read(&new, "settings.toml"), b"new");
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn destination_collisions_are_never_overwritten() {
-        let root = fixture("collision");
-        let old = root.join("old");
-        let new = root.join("new");
-        plant(&old, "kept.bin", b"old");
-        plant(&old, "copied.bin", b"copied");
-        std::fs::create_dir_all(&new).expect("empty new root");
-        std::fs::write(new.join("kept.bin"), b"new").expect("collision");
-
-        let mut report = MigrationReport {
-            copied_files: 0,
-            skipped_files: 0,
-        };
-        crate::migration::copy_tree_if_absent(&old, &new, &mut report).expect("copy tree");
-        assert_eq!(
-            report,
-            MigrationReport {
-                copied_files: 1,
-                skipped_files: 1,
-            }
-        );
-        assert_eq!(read(&new, "kept.bin"), b"new");
-        assert_eq!(read(&new, "copied.bin"), b"copied");
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn agent_data_outside_the_desktop_roots_is_not_touched() {
-        let root = fixture("agent-boundary");
-        let old = root.join("desktop-old");
-        let new = root.join("desktop-new");
-        let agent = root.join("WTMedia").join("Agent");
-        plant(&agent, "local-agent.sqlite3", b"agent");
-        std::fs::create_dir_all(&new).expect("empty Desktop root");
-
-        assert!(migrate_windows_legacy_data(&old, &new).is_ok());
-        assert_eq!(read(&agent, "local-agent.sqlite3"), b"agent");
-        std::fs::remove_dir_all(&root).ok();
-    }
 }

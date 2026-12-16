@@ -27,7 +27,6 @@ mod external_links;
 mod filesystem;
 mod http;
 mod logging;
-mod migration;
 mod paths;
 mod saved_files;
 mod secure_store;
@@ -127,11 +126,6 @@ fn main() {
     // token reaching this list is a wiring line, registered as a boundary in the
     // T-07 evidence rather than claimed as tested.
     let secrets = vec![secret];
-    let windows_migration = std::sync::Arc::new(std::sync::Mutex::new(
-        Ok(None) as Result<Option<migration::MigrationReport>, String>
-    ));
-    let setup_migration = std::sync::Arc::clone(&windows_migration);
-    let migration_system = system.clone();
 
     // ---- The builder, up to and including its plugin phase ----
     //
@@ -201,36 +195,6 @@ fn main() {
         .manage(AgentTokenState::default())
         .manage(SidecarLog::default())
         .setup(move |app| {
-            // Preserve data written by the first Windows layout before the main
-            // window exists. The single-instance plugin has already initialized,
-            // so a second launch does not reach this filesystem copy, and no
-            // frontend command can observe the old/new roots mid-migration.
-            *setup_migration
-                .lock()
-                .expect("Windows migration report lock poisoned") =
-                if migration_system.platform == system_paths::Platform::Windows && bootstrap::build_environment() == config::Environment::Production {
-                    let new_data = app_paths::resolve(
-                        &migration_system,
-                        bootstrap::build_environment(),
-                        std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
-                    )
-                    .map(|paths| paths.data)
-                    .map_err(|error| format!("无法确定 Windows Desktop 数据目录: {error}"));
-                    migration_system
-                        .legacy_windows_desktop_data_dir()
-                        .map_err(|error| format!("无法确定旧 Windows Desktop 数据目录: {error}"))
-                        .and_then(|old| {
-                            let new_data = match new_data {
-                                Ok(new_data) => new_data,
-                                Err(error) => return Err(error),
-                            };
-                            migration::migrate_windows_legacy_data(&old, &new_data)
-                                .map_err(|error| error.to_string())
-                        })
-                } else {
-                    Ok(None)
-                };
-
             // WebView 报错转发的注册点在**前端**（`web/src/apps/desktop/webviewErrors.js`），
             // 不在这里用 `window.eval`。
             //
@@ -390,31 +354,6 @@ fn main() {
         // The summary is the one line a launch must not lose, so it falls back
         // to the plain write this replaces.
         eprintln!("[wt-media-desktop] {summary}");
-    }
-
-    // The copy itself ran during `setup`; only the report waits for the sink.
-    match windows_migration
-        .lock()
-        .expect("Windows migration report lock poisoned")
-        .clone()
-    {
-        Ok(Some(report)) if report.copied_files > 0 || report.skipped_files > 0 => {
-            tracing::info!(
-                target: "desktop.startup",
-                copied_files = report.copied_files,
-                skipped_files = report.skipped_files,
-                "Windows legacy data migration completed"
-            );
-        }
-        Ok(_) => {}
-        Err(error) => {
-            tracing::warn!(
-                target: "desktop.startup",
-                error = %error,
-                "Windows legacy data migration did not run"
-            );
-            eprintln!("[wt-media-desktop] {error}");
-        }
     }
 
     app.run(|app, event| {
