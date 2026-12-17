@@ -74,9 +74,29 @@ fn report(label: &str, directory: &Path, outcome: CleanupOutcome) -> CleanupRepo
 }
 
 /// Empty this component's cache root, reporting what went.
+#[cfg_attr(not(test), allow(dead_code))]
 fn cache_report(paths: &AppPaths) -> Result<CleanupReport, String> {
     let outcome = cleanup::empty_regenerable_root(&paths.cache)
         .map_err(|error| format!("清理缓存失败: {error}"))?;
+    Ok(report("cache", &paths.cache, outcome))
+}
+
+/// Empty both Desktop's regenerable cache root and the Agent's content-addressed
+/// media blob cache (`<agent_data>/cache/blobs`), never touching Agent runtime
+/// state (`local-agent.sqlite3`, checkpoints, or per-attempt publication folders).
+fn cache_report_with_agent(
+    paths: &AppPaths,
+    agent_blob_cache: &Path,
+) -> Result<CleanupReport, String> {
+    let mut outcome = cleanup::empty_regenerable_root(&paths.cache)
+        .map_err(|error| format!("清理缓存失败: {error}"))?;
+    let agent_outcome = cleanup::empty_regenerable_root(agent_blob_cache)
+        .map_err(|error| format!("清理发布媒体缓存失败: {error}"))?;
+    outcome.freed_bytes = outcome.freed_bytes.saturating_add(agent_outcome.freed_bytes);
+    outcome.files_removed += agent_outcome.files_removed;
+    outcome.directories_removed += agent_outcome.directories_removed;
+    outcome.kept.extend(agent_outcome.kept);
+    outcome.failures.extend(agent_outcome.failures);
     Ok(report("cache", &paths.cache, outcome))
 }
 
@@ -87,11 +107,12 @@ fn log_report(directory: &Path, source: Source) -> Result<CleanupReport, String>
     Ok(report(source.label(), directory, outcome))
 }
 
-/// Delete the cache's contents. The cache root itself is kept.
+/// Delete the cache's contents (Desktop cache + Agent CAS media blobs).
+/// Both cache roots themselves are kept.
 #[tauri::command]
 pub fn local_cache_cleanup(config: State<'_, DesktopConfig>) -> Result<CleanupReport, String> {
     let resolved = resolve(&config)?;
-    cache_report(&resolved.paths)
+    cache_report_with_agent(&resolved.paths, &resolved.agent_blob_cache)
 }
 
 /// Delete one log tree's rotated archives. The live file is never touched.
@@ -389,5 +410,39 @@ mod tests {
         }
 
         assert_eq!(checked, 5 * 3 * 2, "every category was compared");
+    }
+
+    /// Cleaning cache also reclaims Agent CAS publication media blobs without
+    /// touching Agent SQLite state or active per-attempt publication files.
+    #[test]
+    fn the_cache_command_cleans_agent_blob_cache_and_preserves_agent_data() {
+        let base = scratch("cache-with-agent");
+        let paths = paths_under(&base);
+        let desktop_blob = plant(&paths.cache.join("webview/tmp.bin"), 1024);
+        let agent_data = base.join("agent-data");
+        let agent_blob_cache = agent_data.join("cache/blobs");
+        let agent_blob = plant(&agent_blob_cache.join("ab/ab1234"), 8192);
+        let agent_db = agent_data.join("local-agent.sqlite3");
+        let active_pub = agent_data.join("publications/attempt-1/video.mp4");
+        plant(&agent_db, 512);
+        plant(&active_pub, 2048);
+
+        let report =
+            cache_report_with_agent(&paths, &agent_blob_cache).expect("combined cache cleanup");
+
+        let db_survived = agent_db.exists();
+        let active_survived = active_pub.exists();
+        let blob_gone = !agent_blob_cache.join("ab/ab1234").exists();
+        std::fs::remove_dir_all(&base).ok();
+
+        assert_eq!(report.freed_bytes, desktop_blob + agent_blob);
+        assert_eq!(report.files_removed, 2);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        assert!(blob_gone, "agent CAS blob should be removed");
+        assert!(db_survived, "agent SQLite state must never be touched");
+        assert!(
+            active_survived,
+            "active per-attempt publication media must never be touched"
+        );
     }
 }

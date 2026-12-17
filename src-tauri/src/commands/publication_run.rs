@@ -1,4 +1,4 @@
-//! Controlled actions for native publication scenes.
+//! Controlled actions for manual publication runs.
 use crate::dto::GuardRefusal;
 use crate::http::LocalAgentClient;
 use crate::state::AgentTokenState;
@@ -6,14 +6,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::State;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PublicationRunArgs {
-    pub user_id: String,
-    pub publication_id: String,
-    pub attempt_id: String,
-    pub expected_revision: String,
-}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicationManualArgs {
@@ -32,32 +24,6 @@ fn canonical(value: &str) -> bool {
     value
         .parse::<u64>()
         .is_ok_and(|id| id > 0 && id.to_string() == value)
-}
-async fn request(
-    client: &LocalAgentClient,
-    tokens: &AgentTokenState,
-    args: PublicationRunArgs,
-    resume: bool,
-) -> Result<Value, GuardRefusal> {
-    if !canonical(&args.publication_id)
-        || !canonical(&args.attempt_id)
-        || !canonical(&args.expected_revision)
-    {
-        return Err(refused(
-            "publication_input_invalid",
-            "任务、尝试或修订无效，请刷新后重试",
-        ));
-    }
-    let operation = if resume { "resume" } else { "scene" };
-    let path = format!("/api/v1/publication-run/{}/{operation}", args.attempt_id);
-    post_run(
-        client,
-        tokens,
-        &args.user_id,
-        &path,
-        json!({"publication_id": args.publication_id, "expected_revision": args.expected_revision}),
-    )
-    .await
 }
 async fn manual_request(
     client: &LocalAgentClient,
@@ -113,22 +79,6 @@ async fn post_run(
         .ok_or_else(|| GuardRefusal::unreadable(status))
 }
 #[tauri::command]
-pub async fn local_publication_scene(
-    client: State<'_, LocalAgentClient>,
-    tokens: State<'_, AgentTokenState>,
-    args: PublicationRunArgs,
-) -> Result<Value, GuardRefusal> {
-    request(&client, &tokens, args, false).await
-}
-#[tauri::command]
-pub async fn local_publication_resume(
-    client: State<'_, LocalAgentClient>,
-    tokens: State<'_, AgentTokenState>,
-    args: PublicationRunArgs,
-) -> Result<Value, GuardRefusal> {
-    request(&client, &tokens, args, true).await
-}
-#[tauri::command]
 pub async fn local_publication_manual(
     client: State<'_, LocalAgentClient>,
     tokens: State<'_, AgentTokenState>,
@@ -144,53 +94,6 @@ mod tests {
     use crate::state::AgentToken;
     use crate::token::RuntimeToken;
     use std::collections::BTreeMap;
-    fn args(user: &str) -> PublicationRunArgs {
-        PublicationRunArgs {
-            user_id: user.into(),
-            publication_id: "9007199254740993".into(),
-            attempt_id: "9007199254740995".into(),
-            expected_revision: "6".into(),
-        }
-    }
-    #[test]
-    fn scene_bridge_binds_native_owner_and_exact_attempt() {
-        let (port, seen) = serving(|_| {
-            (
-                "200 OK".into(),
-                r#"{"data":{"attempt_id":"9007199254740995","status":"awaiting_human"}}"#.into(),
-            )
-        });
-        let config = load_with(
-            &BTreeMap::new(),
-            &PRODUCTION_TOML.replace("port = 8765", &format!("port = {port}")),
-            Environment::Production,
-        )
-        .unwrap();
-        let client = LocalAgentClient::new(&config, RuntimeToken::generate());
-        let tokens = AgentTokenState::default();
-        let generation = tokens.begin_configuration().unwrap();
-        tokens.set_for_user(
-            AgentToken {
-                token: "cloud-secret".into(),
-                expires_at: Some(4_000_000_000),
-            },
-            "9".into(),
-            generation,
-        );
-        assert!(
-            tauri::async_runtime::block_on(request(&client, &tokens, args("10"), false)).is_err()
-        );
-        let mut invalid = args("9");
-        invalid.attempt_id = "../2".into();
-        assert!(tauri::async_runtime::block_on(request(&client, &tokens, invalid, false)).is_err());
-        assert!(requests(&seen).is_empty());
-        tauri::async_runtime::block_on(request(&client, &tokens, args("9"), false)).unwrap();
-        let wire = requests(&seen).remove(0);
-        assert!(wire.starts_with("POST /api/v1/publication-run/9007199254740995/scene "));
-        assert!(wire.to_lowercase().contains("x-publication-user-id: 9"));
-        assert!(wire.contains("9007199254740993"));
-        assert!(!wire.contains("cloud-secret"));
-    }
     #[test]
     fn manual_bridge_binds_owner_and_task_revision() {
         let (port, seen) = serving(|_| {

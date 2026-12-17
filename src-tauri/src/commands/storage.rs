@@ -85,6 +85,7 @@ const MAX_TAIL_LINES: usize = 5000;
 pub(crate) struct Resolved {
     pub(crate) paths: AppPaths,
     pub(crate) agent_logs: PathBuf,
+    pub(crate) agent_blob_cache: PathBuf,
 }
 
 impl Resolved {
@@ -134,10 +135,15 @@ pub(crate) fn resolve(config: &DesktopConfig) -> Result<Resolved, String> {
         }
     }
 
-    let agent_logs = app_paths::agent_directories(config, &system).map(|(_, logs)| logs)
-        .map_err(|error| format!("无法确定 Agent 日志目录: {error}"))?;
+    let (agent_data, agent_logs) = app_paths::agent_directories(config, &system)
+        .map_err(|error| format!("无法确定 Agent 运行目录: {error}"))?;
+    let agent_blob_cache = agent_data.join("cache").join("blobs");
 
-    Ok(Resolved { paths, agent_logs })
+    Ok(Resolved {
+        paths,
+        agent_logs,
+        agent_blob_cache,
+    })
 }
 
 /// One file a caller named, taken from the listing rather than from their string.
@@ -254,8 +260,11 @@ pub fn local_storage_usage(config: State<'_, DesktopConfig>) -> Result<StorageUs
 
     let available_bytes = storage::available_bytes_for(&resolved.paths.data)
         .map_err(|error| format!("读取可用空间失败: {error}"))?;
-    let cache_bytes = storage::directory_bytes(&resolved.paths.cache)
+    let desktop_cache_bytes = storage::directory_bytes(&resolved.paths.cache)
         .map_err(|error| format!("统计缓存占用失败: {error}"))?;
+    let agent_cache_bytes = storage::directory_bytes(&resolved.agent_blob_cache)
+        .map_err(|error| format!("统计发布媒体缓存占用失败: {error}"))?;
+    let cache_bytes = desktop_cache_bytes.saturating_add(agent_cache_bytes);
 
     let mut logs = Vec::new();
     for (source, directory) in resolved.trees() {

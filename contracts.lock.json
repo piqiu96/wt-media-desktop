@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "contract_revision": "operations-20261209.1",
+  "contract_revision": "operations-20261217.1",
   "consumes": {
-    "cloud_api": "v1@2026.12.09.1",
-    "cloud_agent_api": "v1@2026.12.08.3",
-    "local_agent_api": "v1@2026.12.08.3",
+    "cloud_api": "v1@2026.12.17.1",
+    "cloud_agent_api": "v1@2026.12.14.1",
+    "local_agent_api": "v1@2026.12.14.1",
     "local_event_schemas": "runtime-environment@2026.07.14.9",
     "local_status_enums": "status@2026.07.14.8"
   }
