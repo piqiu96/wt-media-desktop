@@ -21,6 +21,7 @@ pub mod reveal;
 pub mod saved_files;
 pub mod settings;
 pub mod storage;
+pub mod task_logs;
 pub mod webview;
 
 #[cfg(test)]
