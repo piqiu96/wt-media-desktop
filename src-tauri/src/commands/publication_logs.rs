@@ -1,7 +1,8 @@
 //! Task log windows only read the owner and task encoded by the native opener.
+use crate::commands::task_logs::open_or_focus_log_window;
 use crate::http::LocalAgentClient;
 use serde_json::{json, Value};
-use tauri::{Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{Manager, State, WebviewUrl, WebviewWindow};
 
 pub const WINDOW_PREFIX: &str = "publication-log-";
 
@@ -64,22 +65,12 @@ pub async fn local_task_log_open(
         return Err("本机暂无该任务的发布日志".into());
     }
     let label = format!("{WINDOW_PREFIX}{user_id}-{task_id}");
-    let app = window.app_handle();
-    if let Some(viewer) = app.get_webview_window(&label) {
-        viewer.unminimize().map_err(|error| error.to_string())?;
-        return viewer.set_focus().map_err(|error| error.to_string());
-    }
-    WebviewWindowBuilder::new(
-        app,
-        label,
+    open_or_focus_log_window(
+        window.app_handle(),
+        &label,
         WebviewUrl::App("index.desktop.html?publication-log=1".into()),
+        &format!("发布日志 · {task_id}.log"),
     )
-    .title(format!("发布日志 · {task_id}.log"))
-    .inner_size(900.0, 560.0)
-    .min_inner_size(480.0, 280.0)
-    .build()
-    .map_err(|error| error.to_string())?;
-    Ok(())
 }
 
 #[tauri::command]

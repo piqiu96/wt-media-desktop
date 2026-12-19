@@ -308,6 +308,7 @@ fn main() {
             commands::publication_logs::local_task_log_read,
             commands::publication_logs::local_task_log_files,
             commands::publication_logs::local_task_log_cleanup,
+            commands::task_logs::open_task_log_window,
         ]))
         .plugin(tauri_plugin_shell::init())
         // The folder picker. Registered next to the shell plugin rather than

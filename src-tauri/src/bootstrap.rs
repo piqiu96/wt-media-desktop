@@ -238,12 +238,13 @@ mod tests {
     /// Keep every directive deliberate. Images additionally permit the configured
     /// Cloud origin so local HTTP capability URLs can redirect to the bucket.
     #[test]
-    fn the_policy_is_shape_for_shape_the_literal_it_replaced() {
+    fn shipped_policy_allows_cover_fetches_and_video_previews() {
         assert_eq!(
             csp_policy(&shipped()),
             "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost \
-             http://127.0.0.1:8188; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: http://127.0.0.1:8188; \
-             media-src 'self' https://s3.oss.longyanyue.cn https://data.bucket.oss.longyanyue.cn"
+             http://127.0.0.1:8188 https://wt-media.bucket.oss.longyanyue.cn https://wt-media-test.bucket.oss.longyanyue.cn; \
+             style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: http://127.0.0.1:8188; \
+             media-src 'self' https://s3.oss.longyanyue.cn https://wt-media.bucket.oss.longyanyue.cn https://wt-media-test.bucket.oss.longyanyue.cn"
         );
     }
 

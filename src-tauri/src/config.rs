@@ -698,7 +698,7 @@ mod tests {
             ),
             (
                 "empty csp connect-src in production",
-                "csp_connect_src = \"ipc: http://ipc.localhost http://127.0.0.1:8188\"",
+                "csp_connect_src = \"ipc: http://ipc.localhost http://127.0.0.1:8188 https://wt-media.bucket.oss.longyanyue.cn https://wt-media-test.bucket.oss.longyanyue.cn\"",
                 "csp_connect_src = \"\"",
                 "browser.csp_connect_src",
             ),
