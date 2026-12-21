@@ -8,7 +8,7 @@ WT Media 跨平台原生桌面客户端（Tauri 2 / Rust），负责窗口与托
 
 | 路径 | 说明 |
 | :--- | :--- |
-| `src-tauri/src/` | Rust 原生壳源码（按职责拆分模块，详见 `DIRECTORY_MAP.md`） |
+| `src-tauri/src/` | Rust 原生壳源码（按职责拆分模块，详见 `AGENT-INDEX.md`） |
 | `src-tauri/resources/desktop.production.toml` | 编译内置的生产环境兜底配置 |
 | `src-tauri/binaries/` | 打包阶段挂载的 Local Agent 等 Sidecar 二进制目录 |
 | `src-tauri/capabilities/` | Tauri 命令权限白名单声明 |

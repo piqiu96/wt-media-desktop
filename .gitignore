@@ -11,4 +11,5 @@ src-tauri/target/
 src-tauri/binaries/wt-media-agent-*
 .claude
 .codex
+.agents
 .generated
