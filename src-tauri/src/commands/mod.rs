@@ -11,7 +11,6 @@ pub mod cleanup;
 pub mod device;
 pub mod diagnostic;
 pub mod downloads;
-pub mod interaction_run;
 pub mod profile;
 pub mod public_config;
 pub mod publication_draft;
