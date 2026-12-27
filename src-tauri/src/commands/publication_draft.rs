@@ -1,23 +1,20 @@
-//! Narrow unsubmitted task/batch/plan input bridge. Page identity is only an expected-user check.
+//! Narrow unsubmitted batch/plan input bridge. Page identity is only an expected-user check.
 use crate::dto::GuardRefusal;
 use crate::http::LocalAgentClient;
-use crate::state::AgentTokenState;
+use crate::state::DesktopSessionState;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::State;
 
-#[derive(Clone, Copy, Default, Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DraftType {
-    #[default]
-    Task,
     Batch,
     Plan,
 }
 impl DraftType {
     fn path(self) -> &'static str {
         match self {
-            Self::Task => "/api/v1/publication-draft/task",
             Self::Batch => "/api/v1/publication-draft/batch",
             Self::Plan => "/api/v1/publication-draft/plan",
         }
@@ -28,13 +25,11 @@ const MAX_INPUT_BYTES: usize = 2 * 1024 * 1024;
 #[derive(Deserialize)]
 pub struct DraftReadArgs {
     pub user_id: String,
-    #[serde(default)]
     pub draft_type: DraftType,
 }
 #[derive(Deserialize)]
 pub struct DraftSaveArgs {
     pub user_id: String,
-    #[serde(default)]
     pub draft_type: DraftType,
     pub expected_revision: String,
     pub payload: Value,
@@ -42,7 +37,6 @@ pub struct DraftSaveArgs {
 #[derive(Deserialize)]
 pub struct DraftClearArgs {
     pub user_id: String,
-    #[serde(default)]
     pub draft_type: DraftType,
     pub expected_revision: String,
 }
@@ -57,7 +51,7 @@ fn refused(code: &str, message: impl Into<String>) -> GuardRefusal {
 
 async fn request(
     client: &LocalAgentClient,
-    tokens: &AgentTokenState,
+    tokens: &DesktopSessionState,
     expected_user: &str,
     draft_type: DraftType,
     method: &str,
@@ -98,7 +92,7 @@ async fn request(
 #[tauri::command]
 pub async fn local_publication_draft_get(
     client: State<'_, LocalAgentClient>,
-    tokens: State<'_, AgentTokenState>,
+    tokens: State<'_, DesktopSessionState>,
     args: DraftReadArgs,
 ) -> Result<Value, GuardRefusal> {
     request(
@@ -115,7 +109,7 @@ pub async fn local_publication_draft_get(
 #[tauri::command]
 pub async fn local_publication_draft_save(
     client: State<'_, LocalAgentClient>,
-    tokens: State<'_, AgentTokenState>,
+    tokens: State<'_, DesktopSessionState>,
     args: DraftSaveArgs,
 ) -> Result<Value, GuardRefusal> {
     if !args.payload.is_object()
@@ -137,7 +131,7 @@ pub async fn local_publication_draft_save(
 #[tauri::command]
 pub async fn local_publication_draft_clear(
     client: State<'_, LocalAgentClient>,
-    tokens: State<'_, AgentTokenState>,
+    tokens: State<'_, DesktopSessionState>,
     args: DraftClearArgs,
 ) -> Result<Value, GuardRefusal> {
     request(
@@ -151,25 +145,14 @@ pub async fn local_publication_draft_clear(
     .await
 }
 
-#[tauri::command]
-pub fn local_publication_draft_deactivate(tokens: State<'_, AgentTokenState>) {
-    tokens.clear_publication_user();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::commands::testing::{requests, serving};
     use crate::config::{load_with, Environment, PRODUCTION_TOML};
-    use crate::state::AgentToken;
+    use crate::state::DesktopSession;
     use crate::token::RuntimeToken;
     use std::collections::BTreeMap;
-
-    #[test]
-    fn omitted_type_still_reads_task_input() {
-        let args: DraftReadArgs = serde_json::from_value(json!({"user_id":"9"})).unwrap();
-        assert_eq!(args.draft_type.path(), "/api/v1/publication-draft/task");
-    }
 
     #[test]
     fn plan_type_uses_only_fixed_plan_input_path() {
@@ -180,7 +163,9 @@ mod tests {
 
     #[test]
     fn rejects_unknown_or_arbitrary_draft_paths() {
+        assert!(serde_json::from_value::<DraftReadArgs>(json!({"user_id":"9"})).is_err());
         for kind in [
+            "task",
             "unknown",
             "../task",
             "batch/other",
@@ -211,21 +196,19 @@ mod tests {
         )
         .unwrap();
         let client = LocalAgentClient::new(&config, RuntimeToken::generate());
-        let tokens = AgentTokenState::default();
+        let tokens = DesktopSessionState::default();
         let generation = tokens.begin_configuration().unwrap();
-        tokens.set_for_user(
-            AgentToken {
-                token: "cloud-secret".into(),
-                expires_at: Some(4_000_000_000),
-            },
-            "9".into(),
+        tokens.install(DesktopSession {
+            user_id: "9".into(),
             generation,
-        );
+            token: "cloud-secret".into(),
+            expires_at: Some(4_000_000_000),
+        });
         assert!(tauri::async_runtime::block_on(request(
             &client,
             &tokens,
             "10",
-            DraftType::Task,
+            DraftType::Batch,
             "GET",
             None
         ))
@@ -235,14 +218,14 @@ mod tests {
             &client,
             &tokens,
             "9",
-            DraftType::Task,
+            DraftType::Batch,
             "GET",
             None,
         ))
         .unwrap();
         assert_eq!(value["revision"], "0");
         let observed_request = requests(&seen).remove(0);
-        assert!(observed_request.starts_with("GET /api/v1/publication-draft/task "));
+        assert!(observed_request.starts_with("GET /api/v1/publication-draft/batch "));
         assert!(observed_request
             .to_lowercase()
             .contains("x-publication-user-id: 9"));

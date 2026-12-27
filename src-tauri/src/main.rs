@@ -11,18 +11,18 @@
 )]
 
 mod app_paths;
-#[cfg(test)]
-mod environment_isolation_test;
+mod bootstrap;
 #[cfg(test)]
 #[path = "../build_identity.rs"]
 mod build_identity;
-mod bootstrap;
 mod cleanup;
 mod commands;
 mod config;
 mod device_identity;
 mod diagnostic;
 mod dto;
+#[cfg(test)]
+mod environment_isolation_test;
 mod external_links;
 mod filesystem;
 mod http;
@@ -45,7 +45,7 @@ mod updater;
 mod upgrade;
 
 use http::{CloudClient, LocalAgentClient};
-use state::{AgentProcess, AgentTokenState, OperationId, SidecarLog};
+use state::{AgentProcess, DesktopSessionState, OperationId, SidecarLog};
 use tauri::{Manager, RunEvent};
 use token::RuntimeToken;
 
@@ -79,7 +79,11 @@ fn scoped_command_handler(
     handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
-        if invoke.message.webview().label().starts_with(commands::publication_logs::WINDOW_PREFIX)
+        if invoke
+            .message
+            .webview()
+            .label()
+            .starts_with(commands::publication_logs::WINDOW_PREFIX)
             && invoke.message.command() != "local_task_log_read"
         {
             invoke.resolver.reject("日志窗口只允许读取当前任务日志");
@@ -189,10 +193,10 @@ fn main() {
         // `start` sets the id when it stores a child, `stop` clears it when it
         // takes the child away. In-process only (D-10).
         .manage(OperationId::default())
-        // The Agent Token lives here and nowhere else: not on disk, not in the
-        // page. `local_agent_configure_token` fills it, the download start
+        // The Desktop Session lives here and nowhere else: not on disk, not in the
+        // page. `local_agent_sync_session` fills it, the download start
         // re-pushes it to a fresh sidecar, and the diagnostic bundle masks it.
-        .manage(AgentTokenState::default())
+        .manage(DesktopSessionState::default())
         .manage(SidecarLog::default())
         .setup(move |app| {
             // WebView 报错转发的注册点在**前端**（`web/src/apps/desktop/webviewErrors.js`），
@@ -224,13 +228,13 @@ fn main() {
             commands::agent::local_agent_health,
             commands::agent::local_agent_start,
             commands::agent::local_agent_stop,
-            commands::agent_token::local_agent_configure_token,
-            commands::agent_token::local_agent_token_facts,
+            commands::desktop_session::local_agent_sync_session,
+            commands::desktop_session::local_agent_session_facts,
             commands::publication_run::local_publication_manual,
             commands::publication_draft::local_publication_draft_get,
             commands::publication_draft::local_publication_draft_save,
             commands::publication_draft::local_publication_draft_clear,
-            commands::publication_draft::local_publication_draft_deactivate,
+            commands::desktop_session::local_agent_clear_session,
             commands::bit_account::local_agent_bit_account_bind,
             commands::account::local_agent_account_check,
             commands::account::local_agent_account_cookie,
@@ -270,7 +274,7 @@ fn main() {
             commands::reveal::local_open_place,
             // T-04's three, appended for the same reason as the eleven above.
             // The picker is the only one that reaches a native surface; the other
-            // two are the same loopback HTTP as the Agent Token push. Note that
+            // two are the same loopback HTTP as the Desktop Session push. Note that
             // `local_open_saved_file` takes a **name**, not a path, so it adds no
             // way for the page to name a file this process may open.
             commands::downloads::local_pick_save_directory,

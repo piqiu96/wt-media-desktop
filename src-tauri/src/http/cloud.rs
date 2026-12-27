@@ -4,28 +4,6 @@ use super::{build_client, build_client_without_proxy, is_loopback_url};
 use crate::config::DesktopConfig;
 use reqwest::{Client, RequestBuilder};
 
-/// Talks to Cloud.
-///
-/// Holds no base URL and no credential: both arrive as command arguments, so
-/// they are per-request facts rather than client state. Unlike the Local Agent
-/// client, this one attaches nothing by itself — a Cloud call that needs a
-/// credential says so at the call site (the session token header on the Agent
-/// Token exchange, `bearer_auth` on Agent-token routes).
-///
-/// Which proxy a request uses is a third per-request fact, and it is decided at
-/// the same moment and for the same reason as the URL: from the URL. Building
-/// from `config.cloud.base_url` instead would be wrong, because that is not
-/// reliably where requests go — `require_cloud_base_url` only trims and rejects
-/// empty, it does not compare against the configured value, and the shipped
-/// default *is* `http://127.0.0.1:8188` while the front end has two producers
-/// that disagree about it (one returns `PublicConfig.cloud_base_url`, which may
-/// be remote; others hard-code a loopback literal). So today nearly every Cloud
-/// call is a loopback call, and before this each of them left the machine
-/// through the system proxy.
-///
-/// The split costs a second connection pool and resolver. `main.rs` builds one
-/// of these per launch, and `reqwest` offers no finer granularity than a client,
-/// so this is the smallest thing that can be right.
 pub struct CloudClient {
     proxied: Client,
     direct: Client,
@@ -39,15 +17,10 @@ impl CloudClient {
         }
     }
 
-    /// POST to a fully-qualified URL. Unlike the local client there is no base
-    /// to join: Cloud's address is a command argument, not launch state.
-    pub fn post(&self, url: &str) -> RequestBuilder {
-        self.client_for(url).post(url)
+    pub fn get(&self, url: &str) -> RequestBuilder {
+        self.client_for(url).get(url)
     }
 
-    /// The only place the proxy decision is made. Every Cloud URL is built by a
-    /// caller and every one of them is sent through `post`, so there is no
-    /// second path to keep in step.
     fn client_for(&self, url: &str) -> &Client {
         if is_loopback_url(url) {
             &self.direct

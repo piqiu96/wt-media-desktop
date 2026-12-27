@@ -24,7 +24,7 @@ use crate::development_python_fallback_enabled;
 use crate::dto::{LocalAgentStatus, LocalAgentStatusResponse};
 use crate::http::LocalAgentClient;
 use crate::sidecar::{self, drain, readiness};
-use crate::state::{AgentProcess, AgentTokenState, OperationId, SidecarLog};
+use crate::state::{AgentProcess, DesktopSessionState, OperationId, SidecarLog};
 use std::time::{Duration, Instant};
 use tauri::{Manager, State};
 
@@ -370,7 +370,7 @@ async fn start<R: tauri::Runtime>(
     process: &AgentProcess,
     session: &OperationId,
     log: &SidecarLog,
-    tokens: &AgentTokenState,
+    tokens: &DesktopSessionState,
 ) -> Result<String, String> {
     match occupancy(process, client).await? {
         // Nothing is offered on this arm, and that is a decision rather than an
@@ -431,11 +431,12 @@ async fn start<R: tauri::Runtime>(
             ready(&ready_agent.line, Some(&id));
             healthy(&ready_agent.health, Some(&id));
             // The Agent has just come up holding nothing from before, so this is
-            // the moment to say the two things it cannot remember: the Agent
-            // Token it reports under and the folder this machine's downloads go
+            // the moment to say the two things it cannot remember: the desktop
+            // session it reports under and the folder this machine's downloads go
             // in. Best-effort — the sequence and its reasoning live in
             // `commands::downloads::offer_stored_choices` — and the start's own
             // answer is unchanged, because it is about a process that is up.
+            let _configuration = tokens.configuration.lock().await;
             let offered = downloads::offer_stored_choices(
                 client,
                 tokens.get().as_ref(),
@@ -604,7 +605,7 @@ pub async fn local_agent_start(
     process: State<'_, AgentProcess>,
     session: State<'_, OperationId>,
     log: State<'_, SidecarLog>,
-    tokens: State<'_, AgentTokenState>,
+    tokens: State<'_, DesktopSessionState>,
 ) -> Result<String, String> {
     start(&app, &client, &config, &process, &session, &log, &tokens).await
 }
@@ -1391,7 +1392,7 @@ mod tests {
                 &process,
                 &OperationId::default(),
                 &SidecarLog::default(),
-                &AgentTokenState::default(),
+                &DesktopSessionState::default(),
             ))
         });
 
@@ -1434,7 +1435,7 @@ mod tests {
             &process,
             &session,
             &SidecarLog::default(),
-            &AgentTokenState::default(),
+            &DesktopSessionState::default(),
         ));
 
         assert_eq!(answer, Ok("already_running".to_string()));

@@ -5,9 +5,9 @@
 
 pub mod account;
 pub mod agent;
-pub mod agent_token;
 pub mod bit_account;
 pub mod cleanup;
+pub mod desktop_session;
 pub mod device;
 pub mod diagnostic;
 pub mod downloads;

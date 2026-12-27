@@ -2,9 +2,8 @@
 //!
 //! They are separate types because they are trusted differently. The Local Agent
 //! client targets a loopback port on this machine and carries the per-launch
-//! runtime token on every request; the Cloud client is reached at a base URL the
-//! caller supplies per request and authenticates with the node credential the
-//! bind flow stored. One shared type for both meant a command could reach either
+//! runtime token on every request; the Cloud client verifies the Desktop session at the
+//! configured Cloud address. One shared type for both meant a command could reach either
 //! surface without saying which — and made "does this call carry the local
 //! token?" unanswerable by looking at the type.
 //!
@@ -64,6 +63,7 @@ pub(crate) fn build_client_without_proxy(config: &DesktopConfig) -> reqwest::Cli
 /// against a sidecar that is starting, hung, or gone waits forever.
 fn timed_builder(config: &DesktopConfig) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(config.http.request_timeout_seconds))
         .connect_timeout(Duration::from_secs(config.http.connect_timeout_seconds))
 }

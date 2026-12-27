@@ -1,6 +1,6 @@
 //! Native state managed by Tauri and read by the command modules.
 //!
-//! None of this reaches Vue. `AgentToken` can act for this machine's Desktop
+//! None of this reaches Vue. `DesktopSession` can act for this machine's Desktop
 //! login, so it stays in native memory: the command that acquires it answers
 //! whether it is held and when it expires, never the token itself.
 
@@ -76,42 +76,35 @@ impl OperationId {
 /// handle Tauri manages.
 #[derive(Clone, Default)]
 pub struct SidecarLog(pub Arc<Mutex<VecDeque<String>>>);
-/// Cloud 签发的 Agent Token 与它的过期时间（Unix 秒）。
-///
-/// 和 Desktop 会话同寿，只在内存里。写进磁盘就等于把「这台电脑代表该登录
-/// 行事」的凭据复制了一份；重启后用会话重新换取即可。
 #[derive(Clone)]
-pub struct AgentToken {
+pub struct DesktopSession {
+    pub user_id: String,
+    pub generation: u64,
     pub token: String,
     pub expires_at: Option<i64>,
 }
 
-/// 本进程当前持有的 Agent Token。
-///
-/// 没有清除方法：Desktop 被替换后，旧 Token 在过期前仍要用于上报在途任务，
-/// 清掉会让结果无法收敛。换新 Token 直接覆盖；sidecar 重启后从这里重推。
 #[derive(Default)]
-struct AgentTokenContext {
-    token: Option<AgentToken>,
-    draft_user_id: Option<String>,
+struct DesktopSessionContext {
+    token: Option<DesktopSession>,
     generation: u64,
 }
 
 #[derive(Default)]
-pub struct AgentTokenState {
-    context: Mutex<AgentTokenContext>,
+pub struct DesktopSessionState {
+    context: Mutex<DesktopSessionContext>,
     pub configuration: tokio::sync::Mutex<()>,
 }
 
-impl AgentTokenState {
-    pub fn get(&self) -> Option<AgentToken> {
+impl DesktopSessionState {
+    pub fn get(&self) -> Option<DesktopSession> {
         self.context.lock().ok().and_then(|slot| slot.token.clone())
     }
 
-    pub fn set(&self, token: AgentToken) {
+    #[cfg(test)]
+    pub fn set(&self, token: DesktopSession) {
         if let Ok(mut slot) = self.context.lock() {
             slot.token = Some(token);
-            slot.draft_user_id = None;
             slot.generation += 1;
         }
     }
@@ -119,25 +112,24 @@ impl AgentTokenState {
     pub fn begin_configuration(&self) -> Result<u64, String> {
         let mut slot = self.context.lock().map_err(|_| "本机身份暂不可用")?;
         slot.generation += 1;
-        slot.draft_user_id = None;
+        slot.token = None;
         Ok(slot.generation)
     }
 
-    pub fn set_for_user(&self, token: AgentToken, user_id: String, generation: u64) -> bool {
+    pub fn install(&self, session: DesktopSession) -> bool {
         let Ok(mut slot) = self.context.lock() else {
             return false;
         };
-        if slot.generation != generation {
+        if slot.generation != session.generation {
             return false;
         }
-        slot.token = Some(token);
-        slot.draft_user_id = Some(user_id);
+        slot.token = Some(session);
         true
     }
 
-    pub fn clear_publication_user(&self) {
+    pub fn clear_session(&self) {
         if let Ok(mut slot) = self.context.lock() {
-            slot.draft_user_id = None;
+            slot.token = None;
             slot.generation += 1;
         }
     }
@@ -145,8 +137,9 @@ impl AgentTokenState {
     pub fn publication_user(&self, expected: &str) -> Result<String, String> {
         let slot = self.context.lock().map_err(|_| "本机身份暂不可用")?;
         let user = slot
-            .draft_user_id
-            .as_deref()
+            .token
+            .as_ref()
+            .map(|session| session.user_id.as_str())
             .filter(|user| *user == expected && !user.is_empty())
             .ok_or("登录身份已变化，请重新登录后处理发布内容")?;
         let now = std::time::SystemTime::now()
@@ -172,11 +165,13 @@ mod tests {
 
     /// 没配置过就是没配置过；配置后读回同一个值。
     #[test]
-    fn the_agent_token_is_held_until_it_is_replaced() {
-        let state = AgentTokenState::default();
+    fn the_desktop_session_is_held_until_it_is_replaced() {
+        let state = DesktopSessionState::default();
         assert!(state.get().is_none());
 
-        state.set(AgentToken {
+        state.set(DesktopSession {
+            user_id: "9".into(),
+            generation: 1,
             token: "v1.first".into(),
             expires_at: Some(1_800_000_000),
         });
@@ -184,7 +179,9 @@ mod tests {
         assert_eq!(held.token, "v1.first");
         assert_eq!(held.expires_at, Some(1_800_000_000));
 
-        state.set(AgentToken {
+        state.set(DesktopSession {
+            user_id: "9".into(),
+            generation: 1,
             token: "v1.second".into(),
             expires_at: None,
         });
@@ -192,9 +189,11 @@ mod tests {
     }
 
     #[test]
-    fn draft_identity_is_authenticated_scoped_and_can_end_without_losing_reports() {
-        let state = AgentTokenState::default();
-        state.set(AgentToken {
+    fn logout_clears_session_and_fences_pending_configuration() {
+        let state = DesktopSessionState::default();
+        state.set(DesktopSession {
+            user_id: String::new(),
+            generation: 1,
             token: "opaque.unverified".into(),
             expires_at: Some(4_000_000_000),
         });
@@ -203,46 +202,36 @@ mod tests {
             "opaque token has no trusted draft identity"
         );
         let generation = state.begin_configuration().unwrap();
-        assert!(state.set_for_user(
-            AgentToken {
-                token: "issued".into(),
-                expires_at: Some(4_000_000_000)
-            },
-            "9".into(),
-            generation
-        ));
+        assert!(state.install(DesktopSession {
+            user_id: "9".into(),
+            generation,
+            token: "issued".into(),
+            expires_at: Some(4_000_000_000)
+        }));
         assert_eq!(state.publication_user("9").unwrap(), "9");
         assert!(
             state.publication_user("10").is_err(),
             "page cannot select another owner"
         );
-        state.clear_publication_user();
+        state.clear_session();
+        assert!(state.get().is_none());
         assert!(state.publication_user("9").is_err());
-        assert_eq!(
-            state.get().unwrap().token,
-            "issued",
-            "in-flight result token remains held"
-        );
         assert!(
-            !state.set_for_user(
-                AgentToken {
-                    token: "late".into(),
-                    expires_at: Some(4_000_000_000)
-                },
-                "9".into(),
-                generation
-            ),
-            "logout fences an in-flight exchange"
+            !state.install(DesktopSession {
+                user_id: "9".into(),
+                generation,
+                token: "late".into(),
+                expires_at: Some(4_000_000_000)
+            }),
+            "logout fences an in-flight sync"
         );
         let generation = state.begin_configuration().unwrap();
-        state.set_for_user(
-            AgentToken {
-                token: "expired".into(),
-                expires_at: Some(1),
-            },
-            "9".into(),
+        state.install(DesktopSession {
+            user_id: "9".into(),
             generation,
-        );
+            token: "expired".into(),
+            expires_at: Some(1),
+        });
         assert!(state.publication_user("9").is_err());
     }
 

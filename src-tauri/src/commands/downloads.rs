@@ -39,7 +39,7 @@
 //! ## Why a start re-pushes what it already pushed
 //!
 //! The Agent is a child process of this one and keeps no memory across a restart:
-//! the Agent Token is held **in memory only** and the save directory is in the
+//! the Desktop Session is held **in memory only** and the save directory is in the
 //! Agent's own SQLite, which can be older than the choice on disk. A
 //! `local_agent_start` that succeeded is therefore the one moment where saying
 //! both again is cheap and correct, and the two `offer_*` functions below are
@@ -57,12 +57,12 @@ use crate::dto::{
 };
 use crate::http::LocalAgentClient;
 use crate::saved_files::find_in_known;
-use crate::state::AgentToken;
+use crate::state::DesktopSession;
 use std::path::{Path, PathBuf};
 use tauri::State;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
-use super::{agent_token, reveal, settings};
+use super::{desktop_session, reveal, settings};
 
 /// What Desktop posts to the Agent's save-directory route.
 ///
@@ -111,23 +111,12 @@ pub(crate) async fn push(
     Ok(answer.data)
 }
 
-/// Tell a freshly started Agent the Agent Token it has to report under.
-///
-/// `None` when there is nothing to say or it was said: no token means this
-/// Desktop has not exchanged one in this launch, and Desktop holds nothing to
-/// re-state. `Some(reason)` only when an attempt was made and failed, which is
-/// the case worth a record: the Agent is running with no way to report a
-/// download.
-///
-/// The push itself is `agent_token::push`, the **same** function the exchange
-/// uses. A second implementation would be the one that drifted, and the drift
-/// would be silent — the Agent would answer 200 to both and only the download
-/// would notice.
-pub(crate) async fn offer_agent_token(
+/// Tell a freshly started Agent which Desktop session to use.
+pub(crate) async fn offer_desktop_session(
     client: &crate::http::LocalAgentClient,
-    token: Option<&AgentToken>,
+    token: Option<&DesktopSession>,
 ) -> Option<String> {
-    agent_token::push(client, token?).await.err()
+    desktop_session::push(client, token?).await.err()
 }
 
 /// Tell a freshly started Agent which folder this machine's downloads go in.
@@ -169,11 +158,11 @@ pub(crate) async fn offer_directory(
 /// cases.
 pub(crate) async fn offer_stored_choices(
     client: &crate::http::LocalAgentClient,
-    token: Option<&AgentToken>,
+    token: Option<&DesktopSession>,
     chosen: Result<Option<String>, String>,
 ) -> Vec<String> {
     let mut failures = Vec::new();
-    if let Some(reason) = offer_agent_token(client, token).await {
+    if let Some(reason) = offer_desktop_session(client, token).await {
         failures.push(reason);
     }
     match chosen {
@@ -406,7 +395,7 @@ mod tests {
     /// a message. Absolute, because the Agent refuses anything else, and under
     /// `/Volumes` so it reads as a path on this machine rather than as a fixture.
     const FOLDER: &str = "/Volumes/Movies/WTMedia";
-    const ISSUED: &str = "v1.agent-token-77c1-secret";
+    const ISSUED: &str = "v1.desktop-session-77c1-secret";
 
     fn client_to(port: u16) -> LocalAgentClient {
         let text = PRODUCTION_TOML.replace("port = 8765", &format!("port = {port}"));
@@ -515,8 +504,10 @@ mod tests {
         server.local_addr().expect("the bound address").port()
     }
 
-    fn token() -> AgentToken {
-        AgentToken {
+    fn token() -> DesktopSession {
+        DesktopSession {
+            user_id: "9".into(),
+            generation: 1,
             token: ISSUED.into(),
             expires_at: Some(1_800_000_000),
         }
@@ -524,7 +515,7 @@ mod tests {
 
     /// The Agent's answer to a token it accepted.
     fn accepted() -> String {
-        r#"{"data":{"has_agent_token":true,"expires_at":1800000000}}"#.into()
+        r#"{"data":{"configured":true,"expires_at":1800000000}}"#.into()
     }
 
     /// The body is one key, spelled the Agent's way.
@@ -625,12 +616,13 @@ mod tests {
         assert_eq!(returned, None, "nothing to say, so nothing is said");
     }
 
-    /// A Desktop that has not exchanged a token has nothing to re-state.
+    /// A Desktop that has no desktop session has nothing to re-state.
     #[test]
     fn a_desktop_without_a_token_offers_nothing() {
         let port = silent_port();
 
-        let returned = tauri::async_runtime::block_on(offer_agent_token(&client_to(port), None));
+        let returned =
+            tauri::async_runtime::block_on(offer_desktop_session(&client_to(port), None));
 
         assert_eq!(returned, None);
     }
@@ -639,7 +631,7 @@ mod tests {
     #[test]
     fn a_start_offers_the_token_and_the_folder_together() {
         let (port, seen) = serving(|path| match path {
-            "/api/v1/agent-token" => ("200 OK".into(), accepted()),
+            "/api/v1/desktop-session" => ("200 OK".into(), accepted()),
             _ => ("200 OK".into(), stored(FOLDER)),
         });
 
@@ -651,11 +643,11 @@ mod tests {
 
         assert_eq!(failures, Vec::<String>::new(), "nothing to report");
         let requests = received(&seen);
-        assert_eq!(arrivals(&seen, "/api/v1/agent-token"), 1);
+        assert_eq!(arrivals(&seen, "/api/v1/desktop-session"), 1);
         assert_eq!(arrivals(&seen, "/api/v1/save-directory"), 1);
         let offered = requests
             .iter()
-            .find(|request| request.contains("/api/v1/agent-token"))
+            .find(|request| request.contains("/api/v1/desktop-session"))
             .expect("the token request");
         assert!(
             offered.contains(ISSUED) && offered.contains("1800000000"),
@@ -679,10 +671,10 @@ mod tests {
     #[test]
     fn a_refused_token_does_not_stop_the_folder_from_being_offered() {
         let (port, seen) = serving(|path| {
-            if path == "/api/v1/agent-token" {
+            if path == "/api/v1/desktop-session" {
                 (
                     "503 Service Unavailable".into(),
-                    r#"{"error":{"code":"agent_token_unavailable"}}"#.into(),
+                    r#"{"error":{"code":"desktop_session_unavailable"}}"#.into(),
                 )
             } else {
                 ("200 OK".into(), stored(FOLDER))
@@ -701,7 +693,7 @@ mod tests {
             "one refusal, reported once: {failures:?}"
         );
         assert!(
-            failures[0].contains("agent_token_unavailable"),
+            failures[0].contains("desktop_session_unavailable"),
             "{failures:?}"
         );
         assert_eq!(
@@ -736,7 +728,7 @@ mod tests {
             "a value that could not be read must not be guessed at"
         );
         assert_eq!(
-            arrivals(&seen, "/api/v1/agent-token"),
+            arrivals(&seen, "/api/v1/desktop-session"),
             1,
             "and the token still goes"
         );
@@ -761,7 +753,7 @@ mod tests {
 
         assert_eq!(failures.len(), 2, "{failures:?}");
         assert!(
-            failures[0].contains("写入Local Agent执行凭证失败"),
+            failures[0].contains("无法连接本机 Agent"),
             "{failures:?}"
         );
         assert!(

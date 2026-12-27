@@ -1,7 +1,7 @@
 //! Controlled actions for manual publication runs.
 use crate::dto::GuardRefusal;
 use crate::http::LocalAgentClient;
-use crate::state::AgentTokenState;
+use crate::state::DesktopSessionState;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::State;
@@ -27,7 +27,7 @@ fn canonical(value: &str) -> bool {
 }
 async fn manual_request(
     client: &LocalAgentClient,
-    tokens: &AgentTokenState,
+    tokens: &DesktopSessionState,
     args: PublicationManualArgs,
 ) -> Result<Value, GuardRefusal> {
     if !canonical(&args.publication_id) || !canonical(&args.expected_revision) {
@@ -48,7 +48,7 @@ async fn manual_request(
 }
 async fn post_run(
     client: &LocalAgentClient,
-    tokens: &AgentTokenState,
+    tokens: &DesktopSessionState,
     user_id: &str,
     path: &str,
     body: Value,
@@ -81,7 +81,7 @@ async fn post_run(
 #[tauri::command]
 pub async fn local_publication_manual(
     client: State<'_, LocalAgentClient>,
-    tokens: State<'_, AgentTokenState>,
+    tokens: State<'_, DesktopSessionState>,
     args: PublicationManualArgs,
 ) -> Result<Value, GuardRefusal> {
     manual_request(&client, &tokens, args).await
@@ -91,7 +91,7 @@ mod tests {
     use super::*;
     use crate::commands::testing::{requests, serving};
     use crate::config::{load_with, Environment, PRODUCTION_TOML};
-    use crate::state::AgentToken;
+    use crate::state::DesktopSession;
     use crate::token::RuntimeToken;
     use std::collections::BTreeMap;
     #[test]
@@ -109,16 +109,14 @@ mod tests {
         )
         .unwrap();
         let client = LocalAgentClient::new(&config, RuntimeToken::generate());
-        let tokens = AgentTokenState::default();
+        let tokens = DesktopSessionState::default();
         let generation = tokens.begin_configuration().unwrap();
-        tokens.set_for_user(
-            AgentToken {
-                token: "cloud-secret".into(),
-                expires_at: Some(4_000_000_000),
-            },
-            "9".into(),
+        tokens.install(DesktopSession {
+            user_id: "9".into(),
             generation,
-        );
+            token: "cloud-secret".into(),
+            expires_at: Some(4_000_000_000),
+        });
         let run = |user: &str, task: &str, revision: &str| {
             tauri::async_runtime::block_on(manual_request(
                 &client,

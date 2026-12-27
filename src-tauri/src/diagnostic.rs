@@ -2,7 +2,7 @@
 //!
 //! Four things go in, and the list is the whole contract: this build's version
 //! and where it took its configuration from; the components' state (this app,
-//! the sidecar process, whether an Agent Token is held, the Agent as it last
+//! the sidecar process, whether an Desktop Session is held, the Agent as it last
 //! answered); the log files, masked; and a summary of the Agent's failed work.
 //!
 //! ```text
@@ -32,7 +32,7 @@
 //!
 //! What this module must never do is hand a value to `write_archive` that did not
 //! come through [`mask`]. The one credential this process holds — the launch
-//! token — and the one it may hold — the Agent Token — are both passed in as
+//! token — and the one it may hold — the Desktop Session — are both passed in as
 //! `secrets`, so they are masked *verbatim* wherever they appear, including in
 //! text this module did not build.
 //!
@@ -220,10 +220,10 @@ pub struct HostFacts {
     pub free_bytes: Option<u64>,
     /// Whether this process spawned a sidecar it has not stopped.
     pub sidecar_running: bool,
-    /// Whether this process holds an Agent Token and when it expires. The token
+    /// Whether this process holds an Desktop Session and when it expires. The token
     /// itself is never carried here; it goes in [`HostFacts::secrets`].
-    pub agent_token_configured: bool,
-    pub agent_token_expires_at: Option<i64>,
+    pub desktop_session_configured: bool,
+    pub desktop_session_expires_at: Option<i64>,
     pub agent: AgentFacts,
     /// Values that must not appear in the bundle, masked verbatim wherever they
     /// occur. See the module header.
@@ -567,11 +567,11 @@ pub fn summary(
             "free_bytes": host.free_bytes,
         },
         "sidecar": { "running": host.sidecar_running },
-        // Not `agent_token`: the whole document goes through `mask`, and a key
+        // Not `desktop_session`: the whole document goes through `mask`, and a key
         // ending in `token` makes the mask eat the object that follows it.
         "execution_credential": {
-            "configured": host.agent_token_configured,
-            "expires_at": host.agent_token_expires_at,
+            "configured": host.desktop_session_configured,
+            "expires_at": host.desktop_session_expires_at,
         },
         "agent": agent,
         "failed_work": {
@@ -623,7 +623,10 @@ pub fn manifest(host: &HostFacts, logs: &Logs, failures: &Failures, created_at: 
     ));
     out.push_str(&format!(
         "执行凭证: {}\n",
-        match (host.agent_token_configured, host.agent_token_expires_at) {
+        match (
+            host.desktop_session_configured,
+            host.desktop_session_expires_at
+        ) {
             (false, _) => "未持有".to_string(),
             (true, Some(expires_at)) => format!(
                 "已持有（过期 {}）",
@@ -858,8 +861,8 @@ mod tests {
             cache_root: "/home/operator/.local/cache".to_string(),
             free_bytes: Some(91_757_240_320),
             sidecar_running: false,
-            agent_token_configured: true,
-            agent_token_expires_at: Some(1_800_000_000),
+            desktop_session_configured: true,
+            desktop_session_expires_at: Some(1_800_000_000),
             agent: AgentFacts::Answered(BTreeMap::from([(
                 "agent_version".to_string(),
                 "0.2.2".to_string(),
@@ -995,11 +998,11 @@ mod tests {
     #[test]
     fn a_credential_in_the_logs_or_the_facts_never_reaches_the_archive() {
         const TOKEN: &str = "launch-token-9f2c8a41";
-        const AGENT_TOKEN: &str = "v1.agent-token-4b7e1d90";
+        const SESSION_TOKEN: &str = "v1.desktop-session-4b7e1d90";
         let base = scratch("credential");
         let tree = base.join("logs/agent");
         let raw = format!(
-            "2026-09-24T22:55:01 [INFO] agent.auth: agent_token={AGENT_TOKEN} sent\ntoken={TOKEN}\n"
+            "2026-09-24T22:55:01 [INFO] agent.auth: session_token={SESSION_TOKEN} sent\ntoken={TOKEN}\n"
         );
         plant(&tree.join("agent.log"), &raw);
 
@@ -1010,16 +1013,16 @@ mod tests {
         // covers the write too.
         let planted = std::fs::read_to_string(tree.join("agent.log")).expect("the planted file");
         assert!(
-            planted.contains(TOKEN) && planted.contains(AGENT_TOKEN),
+            planted.contains(TOKEN) && planted.contains(SESSION_TOKEN),
             "the control must find both credentials in the input"
         );
 
         let logs = gather_logs(
             &[(reader::Source::Agent, tree.clone())],
-            &[TOKEN.to_string(), AGENT_TOKEN.to_string()],
+            &[TOKEN.to_string(), SESSION_TOKEN.to_string()],
             &Caps::default(),
         );
-        let host = facts(vec![TOKEN.to_string(), AGENT_TOKEN.to_string()]);
+        let host = facts(vec![TOKEN.to_string(), SESSION_TOKEN.to_string()]);
         let files = bundle_files(
             &host,
             &logs,
@@ -1041,7 +1044,7 @@ mod tests {
         let written =
             write_archive(&base, &archive_stem("20260924-225501"), &files).expect("the archive");
         let all = std::fs::read(&written.path).expect("the bytes");
-        for (label, needle) in [("token", TOKEN), ("agent token", AGENT_TOKEN)] {
+        for (label, needle) in [("token", TOKEN), ("desktop session", SESSION_TOKEN)] {
             assert!(
                 !all.windows(needle.len())
                     .any(|window| window == needle.as_bytes()),
@@ -1051,7 +1054,7 @@ mod tests {
         // And the mask did its job rather than the line being dropped: the key is
         // still there, which is what makes the line useful to read.
         let entry = text_of(&files, "logs/agent/agent.log");
-        assert!(entry.contains("agent_token=***"), "{entry}");
+        assert!(entry.contains("session_token=***"), "{entry}");
         assert!(entry.contains("token=***"), "{entry}");
         std::fs::remove_dir_all(&base).ok();
     }

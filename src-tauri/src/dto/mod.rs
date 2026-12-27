@@ -1,5 +1,5 @@
 //! Wire types crossing the Rust boundary, grouped by the flow that consumes
-//! them: `agent` (Local Agent status), `agent_token` (the session-bound token),
+//! them: `agent` (Local Agent status), `desktop_session` (the session-bound token),
 //! `guard` (what a sensitive operation or a BitBrowser binding was allowed to
 //! do, and why not), `account` (account check and cookie read), `profile`
 //! (BitBrowser profile operations), `config` (the narrow slice of Desktop's own
@@ -19,9 +19,9 @@
 
 mod account;
 mod agent;
-mod agent_token;
 mod cleanup;
 mod config;
+mod desktop_session;
 mod diagnostic;
 mod downloads;
 mod guard;
@@ -32,9 +32,9 @@ mod storage;
 
 pub use account::*;
 pub use agent::*;
-pub use agent_token::*;
 pub use cleanup::*;
 pub use config::*;
+pub use desktop_session::*;
 pub use diagnostic::*;
 pub use downloads::*;
 pub use guard::*;
@@ -49,18 +49,7 @@ use serde::Deserialize;
 #[derive(Clone, Debug, Deserialize)]
 pub struct CloudEnvelope<T> {
     pub errcode: i32,
-    #[serde(default)]
-    pub message: String,
     pub data: Option<T>,
-    #[serde(default)]
-    pub error: Option<CloudErrorDetail>,
-}
-
-/// Cloud 的机器可读错误：页面按 `code` 分支，不用解析文案。
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct CloudErrorDetail {
-    #[serde(default)]
-    pub code: String,
 }
 
 /// Agent 的拒绝体：`{"error": {"code": …, "message": …}}`。
