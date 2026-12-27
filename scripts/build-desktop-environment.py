@@ -26,8 +26,14 @@ def prepare(root, environment, profile):
     windows[0]['title'] = name + ' · 内容运营平台'
     folder = root / '.generated/environment' / environment
     folder.mkdir(parents=True, exist_ok=True)
-    source = (root / 'src-tauri/resources/desktop.production.toml').read_text(encoding="utf-8")
-    config = source.replace('environment = "prod"', 'environment = "' + environment + '"', 1)
+    resources = root / 'src-tauri/resources'
+    if environment == 'test':
+        config = (resources / 'desktop.test.toml').read_text(encoding='utf-8')
+        if tomllib.loads(config)['cloud']['cloud_env'] != 'test':
+            raise ValueError('Test Desktop requires a test Cloud target')
+    else:
+        source = (resources / 'desktop.production.toml').read_text(encoding='utf-8')
+        config = source.replace('environment = "prod"', 'environment = "' + environment + '"', 1)
     runtime = folder / 'desktop.production.toml'
     runtime.write_text(config, encoding="utf-8")
     assert tomllib.loads(config)['environment'] == environment
@@ -40,7 +46,7 @@ def prepare(root, environment, profile):
             'icon': [icon + '/icon.png', icon + '/icon.icns', icon + '/icon.ico'],
             'resources': {
                 'resources/desktop.production.toml': None,
-                str(runtime): 'resources/desktop.production.toml',
+                str(runtime): 'desktop.production.toml' if environment == 'test' else 'resources/desktop.production.toml',
             },
         },
     }

@@ -104,6 +104,14 @@ fn main() {
     // it — see `bootstrap`'s header for the call chain.
     let mut context = tauri::generate_context!();
     let startup = bootstrap::resolve(context.package_info());
+    if startup.config.environment == config::Environment::Test
+        && (startup.source != paths::Source::BundledResource
+            || startup.config.cloud.cloud_env != "test"
+            || startup.config.development.python_fallback)
+    {
+        eprintln!("Test Desktop requires a valid bundled test configuration and Agent sidecar");
+        std::process::exit(1);
+    }
     bootstrap::apply_csp(context.config_mut(), &startup.config);
 
     // One token per launch, generated here and handed to the client that owns

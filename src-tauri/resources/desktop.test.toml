@@ -1,0 +1,29 @@
+environment = "test"
+
+[agent]
+host = "127.0.0.1"
+port = 18765
+
+[cloud]
+cloud_env = "test"
+base_url = "http://127.0.0.1:18188"
+
+[browser]
+csp_connect_src = "ipc: http://ipc.localhost http://127.0.0.1:18188 https://s3.oss.longyanyue.cn https://wt-media-test.bucket.oss.longyanyue.cn"
+media_origins = ["http://127.0.0.1:18188", "https://s3.oss.longyanyue.cn", "https://wt-media-test.bucket.oss.longyanyue.cn"]
+
+[http]
+request_timeout_seconds = 30
+connect_timeout_seconds = 10
+
+[sidecar]
+start_timeout_ms = 15000
+stop_timeout_ms = 5000
+
+[logging]
+level = "auto"
+retention_days = 14
+max_record_bytes = 1048576
+
+[development]
+python_fallback = false

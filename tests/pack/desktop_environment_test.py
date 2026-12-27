@@ -17,11 +17,11 @@ spec.loader.exec_module(module)
 
 
 class DesktopEnvironmentTests(unittest.TestCase):
-    def test_packaged_config_and_identity_match_while_cloud_target_stays_prod(self):
+    def test_packaged_config_matches_the_selected_environment(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "src-tauri/resources").mkdir(parents=True)
-            for name in ["tauri.conf.json", "resources/desktop.production.toml"]:
+            for name in ["tauri.conf.json", "resources/desktop.production.toml", "resources/desktop.test.toml"]:
                 (root / "src-tauri" / name).write_bytes((ROOT / "src-tauri" / name).read_bytes())
             for env, name in [("dev", "起飞 Dev"), ("test", "起飞 Test"), ("prod", "起飞")]:
                 overlay = json.loads(module.prepare(root, env, "debug" if env == "dev" else "release").read_text())
@@ -29,10 +29,14 @@ class DesktopEnvironmentTests(unittest.TestCase):
                 self.assertEqual(overlay["identifier"], "com.wtmedia.desktop" + ("" if env == "prod" else "." + env))
                 resources = overlay["bundle"]["resources"]
                 self.assertIsNone(resources["resources/desktop.production.toml"])
-                runtime = next(Path(path) for path in resources if resources[path] == "resources/desktop.production.toml")
+                destination = "desktop.production.toml" if env == "test" else "resources/desktop.production.toml"
+                runtime = next(Path(path) for path in resources if resources[path] == destination)
                 config = module.tomllib.loads(runtime.read_text())
                 self.assertEqual(config["environment"], env)
-                self.assertEqual(config["cloud"]["cloud_env"], "prod")
+                self.assertEqual(config["cloud"]["cloud_env"], "test" if env == "test" else "prod")
+                if env == "test":
+                    self.assertEqual(config["cloud"]["base_url"], "http://127.0.0.1:18188")
+                    self.assertEqual(config["agent"]["port"], 18765)
 
     def test_packaging_files_are_utf8_under_a_legacy_windows_locale(self):
         read_text, write_text = Path.read_text, Path.write_text
@@ -48,7 +52,7 @@ class DesktopEnvironmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "src-tauri/resources").mkdir(parents=True)
-            for name in ["tauri.conf.json", "resources/desktop.production.toml"]:
+            for name in ["tauri.conf.json", "resources/desktop.production.toml", "resources/desktop.test.toml"]:
                 (root / "src-tauri" / name).write_bytes((ROOT / "src-tauri" / name).read_bytes())
             with mock.patch.object(Path, "read_text", legacy_read), mock.patch.object(Path, "write_text", legacy_write):
                 for env, name in [("dev", "起飞 Dev"), ("test", "起飞 Test"), ("prod", "起飞")]:
@@ -74,7 +78,7 @@ class DesktopEnvironmentTests(unittest.TestCase):
             with self.subTest(scope=scope), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve() / "desktop"
                 (root / "src-tauri/resources").mkdir(parents=True)
-                for name in ["tauri.conf.json", "resources/desktop.production.toml"]:
+                for name in ["tauri.conf.json", "resources/desktop.production.toml", "resources/desktop.test.toml"]:
                     (root / "src-tauri" / name).write_bytes((ROOT / "src-tauri" / name).read_bytes())
                 cargo_home = Path(temp) / "cargo-home"
                 config_dir = {"project": root / ".cargo", "tauri": root / "src-tauri/.cargo", "cargo_home": cargo_home}[scope]
