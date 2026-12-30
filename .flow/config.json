@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "project": {"name": "wt-media-desktop", "mode": "member"},
+  "delivery": {"active": "delivery/active", "planned": "delivery/planned"},
+  "references": {
+    "project": ["README.md"],
+    "architecture": ["AGENT-INDEX.md"],
+    "coding": [],
+    "testing": ["scripts/test.sh"],
+    "contracts": ["contracts.lock.json"],
+    "workflow": []
+  }
+}
